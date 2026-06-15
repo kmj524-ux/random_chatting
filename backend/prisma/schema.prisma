@@ -1,0 +1,103 @@
+// Prisma 스키마 — 한울타리 랜덤 채팅 서비스
+// PostgreSQL + prisma-client-py (FastAPI asyncio)
+
+generator client {
+  provider             = "prisma-client-py"
+  interface            = "asyncio"
+  recursive_type_depth = 5
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// 익명 사용자 (세션 기반)
+model User {
+  id         String   @id @default(uuid())
+  sessionId  String   @unique @map("session_id")
+  nickname   String
+  bio        String   @default("")
+  avatarSeed Int      @default(0) @map("avatar_seed")
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+
+  messagesSent    Message[]  @relation("SentMessages")
+  reportsMade     Report[]   @relation("ReportsMade")
+  reportsReceived Report[]   @relation("ReportsReceived")
+  blocksMade      Block[]    @relation("BlocksMade")
+  blocksReceived  Block[]    @relation("BlocksReceived")
+  roomsAsUser1    ChatRoom[] @relation("User1Rooms")
+  roomsAsUser2    ChatRoom[] @relation("User2Rooms")
+
+  @@map("users")
+}
+
+/// 1:1 채팅방
+model ChatRoom {
+  id        String     @id @default(uuid())
+  user1Id   String     @map("user1_id")
+  user2Id   String     @map("user2_id")
+  status    RoomStatus @default(ACTIVE)
+  createdAt DateTime   @default(now()) @map("created_at")
+  endedAt   DateTime?  @map("ended_at")
+
+  user1    User      @relation("User1Rooms", fields: [user1Id], references: [id])
+  user2    User      @relation("User2Rooms", fields: [user2Id], references: [id])
+  messages Message[]
+  reports  Report[]
+
+  @@index([user1Id])
+  @@index([user2Id])
+  @@map("chat_rooms")
+}
+
+enum RoomStatus {
+  ACTIVE
+  ENDED
+}
+
+/// 채팅 메시지
+model Message {
+  id        String   @id @default(uuid())
+  roomId    String   @map("room_id")
+  senderId  String   @map("sender_id")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  room   ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender User     @relation("SentMessages", fields: [senderId], references: [id])
+
+  @@index([roomId])
+  @@map("messages")
+}
+
+/// 신고 내역
+model Report {
+  id         String   @id @default(uuid())
+  reporterId String   @map("reporter_id")
+  reportedId String   @map("reported_id")
+  roomId     String?  @map("room_id")
+  reason     String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  reporter User      @relation("ReportsMade", fields: [reporterId], references: [id])
+  reported User      @relation("ReportsReceived", fields: [reportedId], references: [id])
+  room     ChatRoom? @relation(fields: [roomId], references: [id])
+
+  @@map("reports")
+}
+
+/// 차단 관계
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("BlocksMade", fields: [blockerId], references: [id])
+  blocked User @relation("BlocksReceived", fields: [blockedId], references: [id])
+
+  @@unique([blockerId, blockedId])
+  @@map("blocks")
+}
